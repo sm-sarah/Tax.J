@@ -123,6 +123,14 @@
   firebase.initializeApp(CFG);
   var auth = firebase.auth(), db = firebase.firestore();
   var loading = false;
+  // [2026.11.04] "다시 열 때 로그인 화면이 잠깐 보였다가 넘어간다 → 불러오는 중으로"(요청) - 이 기기에서 로그인한 적이 있으면(로그아웃하면 지워지는 표시)
+  //   로그인 버튼 대신 "불러오는 중이에요…"만 보여주다가, 로그인이 안 남아 있거나 불러오기에 실패하면 버튼을 다시 보여줌
+  var btnRow = btn ? btn.parentElement : null;
+  function showBtns(on){ if(btnRow) btnRow.style.display = on ? 'flex' : 'none'; }
+  if(ls('taxj_login_hint') || ls('taxj_guest_hint')){
+    showBtns(false); say('불러오는 중이에요…');
+    setTimeout(function(){ if(!loading){ showBtns(true); say(''); } }, 8000);   // 8초 안에 시작을 못 하면 버튼을 다시 보여줌
+  }
 
   // ── 이 기기에 저장해 둔 앱(IndexedDB) ──
   function idb(){ return new Promise(function(ok, no){ try{ var r = indexedDB.open('taxj_shell', 1); r.onupgradeneeded = function(){ r.result.createObjectStore('code'); }; r.onsuccess = function(){ ok(r.result); }; r.onerror = function(){ no(r.error); }; }catch(e){ no(e); } }); }
@@ -166,6 +174,7 @@
         });
       });
     }).catch(function(e){
+      showBtns(true);
       var code = e && e.code;
       if(code === 'permission-denied'){ loading = false; if(btn) btn.disabled = false; say(isGuest() ? '등록된 타팀 계정이 아니에요. 총괄 관리자에게 등록을 요청해 주세요.' : '회사 계정(@ciacc.co.kr)으로 로그인해 주세요.'); try{ localStorage.removeItem('taxj_guest_login'); }catch(e){} return auth.signOut().catch(function(){}); }
       // 인터넷이 끊겼으면 이 기기에 저장해 둔 앱으로 엶
@@ -234,7 +243,7 @@
     if(settled) return; settled = true;
     try{ un && un(); }catch(e){}
     if(okUser(u)) loadApp();
-    else if(u) auth.signOut().catch(function(){});
+    else { showBtns(true); say(''); if(u) auth.signOut().catch(function(){}); }
   });
 })();
 </script>
