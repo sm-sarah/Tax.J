@@ -25,7 +25,7 @@ const messaging = firebase.messaging();
 // 새 버전 파일을 올리면, 예전 버전이 앱을 완전히 닫을 때까지 계속 일하는 걸 막고 바로 새 버전으로 교체함
 // (예전 버전이 남아있으면 받는 기기에서 알림이 동시에 두 개씩 뜸)
 // 설정 › 알림에서 "이 기기가 새 버전 알림 파일을 쓰고 있는지" 확인할 때 쓰는 버전 표시
-const TAXJ_SW_VERSION = '2026.10.21';
+const TAXJ_SW_VERSION = '2026.11.19';
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'taxj-sw-version' && event.ports && event.ports[0]) event.ports[0].postMessage({ version: TAXJ_SW_VERSION });
 });
@@ -63,9 +63,26 @@ function taxjPlain(t){
   return String(t || '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, ' ').trim();
 }
 const IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test((self.navigator && self.navigator.userAgent) || '');
+// [2026.11.19] "한 기기에서 출퇴근을 찍었으면 다른 기기 알림은 없어지게"(요청) - 서버가 보내는 '닫기' 신호(data.type = 'dismiss', match = '퇴근 5분 전' 등)
+//   남아 있는 그 알림을 같은 자리에서 조용한 '✅ 퇴근 완료'로 바꿨다가 3초 뒤 닫음(크롬은 푸시를 받으면 알림을 하나 보여야 해서 바로 닫지 않고 바꿔치기).
+//   남은 알림이 없으면 아무것도 안 띄움
+function taxjDismiss(d){
+  const match = String(d.match || '');
+  return self.registration.getNotifications().then((ns) => {
+    const hit = ns.filter((n) => match && String(n.title || '').indexOf(match) >= 0);
+    if (!hit.length) return;
+    hit.slice(1).forEach((n) => n.close());
+    const tag = hit[0].tag || 'taxj-latest';
+    return self.registration.showNotification(d.title || '✅ 완료', { body: d.body || '', tag, silent: true, renotify: false, requireInteraction: false, icon: hit[0].icon || 'icon-192.png', data: { link: '' } })
+      .then(() => new Promise((r) => setTimeout(r, 3000)))
+      .then(() => self.registration.getNotifications({ tag }))
+      .then((ns2) => ns2.forEach((n) => { if (String(n.title || '').indexOf('✅') === 0) n.close(); }));
+  });
+}
 messaging.onBackgroundMessage((payload) => {
   if (payload && payload.notification) return; // 예전 방식(서버가 notification을 담아 보낸 경우)은 Firebase가 이미 띄움(중복 방지)
   const d = (payload && payload.data) || {};
+  if (d.type === 'dismiss') return taxjDismiss(d);
   const title = d.title || 'Tax.J';
   const body = taxjPlain(d.body || '');
   // [2026.10.21] 열려 있는 회사웹 창에 "이 알림 도착했어요"를 알려줌 - 출퇴근 알림 안전장치가 같은 알림을 한 번 더 띄우지 않게
