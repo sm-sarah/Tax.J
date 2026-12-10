@@ -10,6 +10,18 @@
 importScripts('https://www.gstatic.com/firebasejs/10.13.1/firebase-app-compat.js');
 importScripts('https://www.gstatic.com/firebasejs/10.13.1/firebase-messaging-compat.js');
 
+// [2026.12.10] "'✅ 지출결의서 완료' 알림이 안 지워지고 남는다"(요청) - '닫기' 신호는 Firebase보다 먼저 여기서 받아 event.waitUntil로
+//   바꿔치기 → 잠깐 뒤 지우기가 끝날 때까지 알림 파일이 멈추지 않게 함(예전엔 휴대폰이 중간에 멈춰서 바꾼 알림이 그대로 남았음).
+//   Firebase의 처리는 건너뜀(stopImmediatePropagation). 닫기 신호가 아닌 푸시는 그대로 Firebase가 처리
+self.addEventListener('push', (event) => {
+  let p = null;
+  try { p = event.data ? event.data.json() : null; } catch (e) { p = null; }
+  const d = (p && p.data) || {};
+  if (d.type !== 'dismiss') return;
+  event.stopImmediatePropagation();
+  event.waitUntil(taxjDismiss(d));
+});
+
 firebase.initializeApp({
   apiKey: "AIzaSyArJvHCtIMwn0GHZXOXQSNIqZnvyN--tgw",
   authDomain: "taxj-a3e01.firebaseapp.com",
@@ -25,7 +37,7 @@ const messaging = firebase.messaging();
 // 새 버전 파일을 올리면, 예전 버전이 앱을 완전히 닫을 때까지 계속 일하는 걸 막고 바로 새 버전으로 교체함
 // (예전 버전이 남아있으면 받는 기기에서 알림이 동시에 두 개씩 뜸)
 // 설정 › 알림에서 "이 기기가 새 버전 알림 파일을 쓰고 있는지" 확인할 때 쓰는 버전 표시
-const TAXJ_SW_VERSION = '2026.11.19';
+const TAXJ_SW_VERSION = '2026.12.10';
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'taxj-sw-version' && event.ports && event.ports[0]) event.ports[0].postMessage({ version: TAXJ_SW_VERSION });
 });
@@ -64,7 +76,7 @@ function taxjPlain(t){
 }
 const IS_MOBILE = /Android|iPhone|iPad|Mobile/i.test((self.navigator && self.navigator.userAgent) || '');
 // [2026.11.19] "한 기기에서 출퇴근을 찍었으면 다른 기기 알림은 없어지게"(요청) - 서버가 보내는 '닫기' 신호(data.type = 'dismiss', match = '퇴근 5분 전' 등)
-//   남아 있는 그 알림을 같은 자리에서 조용한 '✅ 퇴근 완료'로 바꿨다가 3초 뒤 닫음(크롬은 푸시를 받으면 알림을 하나 보여야 해서 바로 닫지 않고 바꿔치기).
+//   남아 있는 그 알림을 같은 자리에서 조용한 '✅ 퇴근 완료'로 바꿨다가 2초 뒤 닫음([2026.12.10] 3초 → 2초)(크롬은 푸시를 받으면 알림을 하나 보여야 해서 바로 닫지 않고 바꿔치기).
 //   남은 알림이 없으면 아무것도 안 띄움
 function taxjDismiss(d){
   const match = String(d.match || '');
@@ -74,7 +86,7 @@ function taxjDismiss(d){
     hit.slice(1).forEach((n) => n.close());
     const tag = hit[0].tag || 'taxj-latest';
     return self.registration.showNotification(d.title || '✅ 완료', { body: d.body || '', tag, silent: true, renotify: false, requireInteraction: false, icon: hit[0].icon || 'icon-192.png', data: { link: '' } })
-      .then(() => new Promise((r) => setTimeout(r, 3000)))
+      .then(() => new Promise((r) => setTimeout(r, 2000)))
       .then(() => self.registration.getNotifications({ tag }))
       .then((ns2) => ns2.forEach((n) => { if (String(n.title || '').indexOf('✅') === 0) n.close(); }));
   });
